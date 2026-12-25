@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "levels": ["Critical", "High", "Medium", "Low", "Info"],
+  "blocking_levels": ["Critical", "High"],
+  "score": {
+    "baseline": 100,
+    "deductions": {"Critical": 40, "High": 20, "Medium": 8, "Low": 2, "Info": 0},
+    "floor": 0,
+    "score_is_non_blocking_override": false
+  },
+  "confidence_values": ["high", "medium", "low"]
+}

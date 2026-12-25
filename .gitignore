@@ -1,0 +1,4 @@
+__pycache__/
+*.py[cod]
+.ai-dev/reports/*.md
+!.ai-dev/reports/.gitkeep

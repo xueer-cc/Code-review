@@ -1,0 +1,118 @@
+name: DSH AI code governance
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  pull-requests: read
+  security-events: write
+jobs:
+  package-tests:
+    name: aicr-package-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: base
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scan repository history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          args: detect --source base --verbose --redact
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Test AICR validator and report gate
+        run: python -m unittest discover -s .ai-dev/tests -v
+        working-directory: base
+      - name: Verify clear example is non-blocking
+        run: python .ai-dev/tools/aicr.py --reports .ai-dev/examples/findings/clean.json --out .ai-dev/reports/example.md
+        working-directory: base
+      - name: Verify High example blocks (expected exit 1)
+        shell: bash
+        run: |
+          if python .ai-dev/tools/aicr.py --reports .ai-dev/examples/findings/correctness.json --out .ai-dev/reports/blocked-example.md; then
+            echo "High finding unexpectedly passed" >&2
+            exit 1
+          else
+            result=$?
+            test "$result" -eq 1
+          fi
+        working-directory: base
+
+  aicr-gate:
+    name: aicr-gate
+    if: github.event.pull_request != null
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Require a report-only commit after code changes
+        id: report_commit
+        shell: bash
+        run: |
+          test "$(git -C pr rev-list --parents -n 1 HEAD | wc -w)" -eq 2 || { echo "AICR report commit must have exactly one parent (no merge commit)" >&2; exit 2; }
+          git -C pr diff-tree --no-commit-id --name-only -r HEAD | sort > /tmp/changed-files.txt
+          printf '%s\n' .ai-dev/reports/architecture.json .ai-dev/reports/correctness.json .ai-dev/reports/security.json .ai-dev/reports/tests.json | sort > /tmp/required-files.txt
+          diff -u /tmp/required-files.txt /tmp/changed-files.txt
+          echo "base_sha=$(git -C pr rev-parse HEAD^)" >> "$GITHUB_OUTPUT"
+          parent=$(git -C pr rev-parse HEAD^)
+          parent_files=$(git -C pr diff-tree --no-commit-id --name-only -r "$parent" | grep -v '^\.ai-dev/reports/.*\.json$' || true)
+          test -n "$parent_files" || { echo "report commits cannot follow another report-only commit" >&2; exit 2; }
+      - name: Aggregate current-commit reports and enforce AICR gate
+        run: >-
+          python base/.ai-dev/tools/aicr.py
+          --reports pr/.ai-dev/reports/architecture.json pr/.ai-dev/reports/correctness.json pr/.ai-dev/reports/security.json pr/.ai-dev/reports/tests.json
+          --expected-commit "${{ steps.report_commit.outputs.base_sha }}"
+          --require-reviewers architecture-agent correctness-agent security-agent tests-agent
+          --reviewer-for pr/.ai-dev/reports/architecture.json=architecture-agent pr/.ai-dev/reports/correctness.json=correctness-agent pr/.ai-dev/reports/security.json=security-agent pr/.ai-dev/reports/tests.json=tests-agent
+          --out pr/.ai-dev/reports/aicr.md
+      - name: Add AICR report to run summary
+        if: always() && hashFiles('pr/.ai-dev/reports/aicr.md') != ''
+        run: cat pr/.ai-dev/reports/aicr.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload AICR report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aicr-report
+          path: pr/.ai-dev/reports/aicr.md
+          if-no-files-found: warn
+
+  module-owner-approvals:
+    name: module-owner-approvals
+    if: github.event.pull_request != null
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Require every affected module owner to approve current head
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: >-
+          python base/.ai-dev/tools/owner_gate.py
+          --repo "$REPOSITORY" --pr "$PR_NUMBER" --head "$PR_HEAD_SHA"

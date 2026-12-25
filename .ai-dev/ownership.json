@@ -1,0 +1,9 @@
+{
+  "modules": [
+    {
+      "name": "governance",
+      "paths": [".ai-dev/**", ".github/**", "AGENTS.md", "README.md", ".gitignore"],
+      "owners": ["xueer-cc"]
+    }
+  ]
+}

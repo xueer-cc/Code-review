@@ -1,0 +1,18 @@
+{
+  "reviewer": "correctness-agent",
+  "commit_sha": "0000000000000000000000000000000000000000",
+  "findings": [
+    {
+      "id": "AICR-001",
+      "rule_id": "COR-002",
+      "severity": "High",
+      "confidence": "high",
+      "file": "src/example.py",
+      "line": 42,
+      "evidence": "示例：调用方传入空列表时仍读取第一个元素。",
+      "title": "未处理空集合输入",
+      "impact": "触发 IndexError 并中断请求处理。",
+      "recommendation": "增加空集合分支并补充边界测试。"
+    }
+  ]
+}
