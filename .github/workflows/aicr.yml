@@ -18,22 +18,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha || github.sha }}
-          path: base
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Scan repository history for secrets
         uses: gitleaks/gitleaks-action@v2
-        with:
-          args: detect --source base --verbose --redact
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Test AICR validator and report gate
         run: python -m unittest discover -s .ai-dev/tests -v
-        working-directory: base
       - name: Verify clear example is non-blocking
         run: python .ai-dev/tools/aicr.py --reports .ai-dev/examples/findings/clean.json --out .ai-dev/reports/example.md
-        working-directory: base
       - name: Verify High example blocks (expected exit 1)
         shell: bash
         run: |
@@ -44,7 +39,6 @@ jobs:
             result=$?
             test "$result" -eq 1
           fi
-        working-directory: base
 
   aicr-gate:
     name: aicr-gate
